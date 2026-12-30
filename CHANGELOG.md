@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Move native toolchains and binaries to guyuuan/mpv_kmp_native. The plugin downloads verified Desktop and iOS archives during builds.
+- Keep Android native libraries in the AAR. Building it now consumes the pinned Android release archive.
+
 ## 0.1.1
 
 - Publish Desktop and iOS native ZIPs under `core`. The Gradle plugin resolves them from the matching `core` version.

@@ -20,5 +20,5 @@ captures
 node_modules/
 .vscode
 .trae
-buildscripts/deps
+/buildscripts/
 .codegraph

@@ -102,7 +102,8 @@ class MpvNativeTest {
             else -> error("Unsupported macOS test architecture: $osArch")
         }
         val platform = "darwin-$arch"
-        return listOf(
+        return listOfNotNull(
+            System.getProperty(MPV_NATIVE_DIR_PROPERTY_FOR_TEST)?.let { File(it) },
             File("src/jvmMain/resources/$platform"),
             File("mpv/core/src/jvmMain/resources/$platform")
         ).firstOrNull { it.resolve("libmpv.dylib").isFile }
@@ -111,7 +112,8 @@ class MpvNativeTest {
 
     private fun findBundledWindowsNativeDirectory(): File {
         val platform = "windows-x86-64"
-        return listOf(
+        return listOfNotNull(
+            System.getProperty(MPV_NATIVE_DIR_PROPERTY_FOR_TEST)?.let { File(it) },
             File("src/jvmMain/resources/$platform"),
             File("mpv/core/src/jvmMain/resources/$platform")
         ).firstOrNull { it.resolve("mpv.dll").isFile }

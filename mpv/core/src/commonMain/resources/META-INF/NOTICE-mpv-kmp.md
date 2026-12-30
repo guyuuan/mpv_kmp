@@ -11,10 +11,11 @@ copyright notices and license terms, including the GNU Lesser General Public
 License versions included in the `licenses` directory.
 
 The corresponding dependency versions and build scripts are maintained in the
-mpv-kmp source repository:
+mpv-kmp native source repository:
 
-https://github.com/guyuuan/mpv_kmp
+https://github.com/guyuuan/mpv_kmp_native
 
-Use the source tag matching the published artifact version when rebuilding or
+See mpv-gradle-plugin/src/main/resources/mpv-native.properties in the SDK source
+for the matching native release tag. Use that tag when rebuilding or
 replacing the bundled native libraries. The upstream projects remain the
 authoritative source for their complete copyright and licensing notices.

@@ -55,11 +55,11 @@ kotlin {
 }
 ```
 
-Use the same version for the Gradle plugin and the `mpv` modules. The plugin resolves the native ZIPs from `core` at that version.
+Use the same version for the Gradle plugin and the `mpv` modules. The published 0.1.1 plugin resolves native ZIPs from `core`. For the source branch, see [Native dependencies](#native-dependencies).
 
 **Desktop**: the plugin extracts the host's mpv native libraries, passes the directory to `run`, and bundles them into Compose Desktop app resources. Runtime search order: `-Dmpv.kmp.native.dir` → Compose resources (`mpv-kmp/<platform>`) → legacy `mpv` JARs → system mpv. Override with `mpvKmp.desktopNativeDirectoryOverride`.
 
-**iOS**: `core` publishes an `ios-native-libs` ZIP containing both device and simulator libraries. The plugin extracts it, links the framework against `libmpv.dylib`, and embeds/signs the mpv & FFmpeg dylibs. Add to the Kotlin framework Run Script phase:
+**iOS**: The iOS ZIP contains both device and simulator libraries. The plugin extracts it, links the framework against `libmpv.dylib`, and embeds/signs the mpv & FFmpeg dylibs. Add to the Kotlin framework Run Script phase:
 
 ```sh
 ./gradlew :shared:mpvKmpEmbedAndSignAppleFrameworkForXcode
@@ -80,6 +80,27 @@ Published under group `com.guyuuan.kmp.mpv`:
 
 Kotlin APIs use the `com.guyuuan.kmp.mpv` package; platform artifacts (`core-android`, `core-jvm`, `core-iosarm64`, …) are resolved automatically from the root module metadata.
 
+## Native dependencies
+
+This branch uses [mpv_kmp_native](https://github.com/guyuuan/mpv_kmp_native)
+for native builds, patches and release archives. A second checkout is optional.
+The SDK plugin [pins the native version and SHA-256 values](mpv-gradle-plugin/src/main/resources/mpv-native.properties).
+To upgrade, replace that file with the reviewed manifest from a new native release.
+No SDK version change is required to build locally.
+
+- Desktop downloads the host archive. Native v1.0.0 covers macOS ARM64 and x86-64,
+  Windows x86-64 and Linux ARM64. Linux x86-64 requires a local override.
+- iOS downloads one archive for ARM64 devices and simulators.
+- Building the Android AAR downloads both ABIs. Android consumers still receive the
+  libraries in the AAR and need no additional plugin or repository.
+- Downloads are verified before extraction and cached in
+  `GRADLE_USER_HOME/caches/mpv-kmp`. Use `--offline` after warming the cache.
+  Set `mpvKmp.nativeBaseUrl` in gradle.properties to a mirror of the releases/download
+  directory. Preserve the `v<version>/<asset>.zip` layout and exact bytes.
+- To use a local native checkout, point `desktopNativeDirectoryOverride` at
+  `mpv_kmp_native/dist/desktop` and `iosNativeDirectoryOverride` at
+  `mpv_kmp_native/dist/ios`. Explicit overrides bypass downloads.
+
 ## Releasing
 
 The `Publish Maven packages` workflow publishes branch pushes as `dev-SNAPSHOT`.
@@ -90,7 +111,7 @@ commit; creating it locally does not publish packages.
 The workflow requires Maven Central credentials and an in-memory signing key in
 repository secrets. Before pushing the release tag, verify the release build and
 platform samples. After the workflow succeeds, confirm that the plugin, all five
-library modules, and their native archives are available on Maven Central.
+library modules and the Android AAR are available on Maven Central. Verify native archives on GitHub Releases.
 
 ## Logging
 
@@ -100,7 +121,7 @@ Diagnostics go through [Kermit](https://kermit.touchlab.co/). The default platfo
 
 - Release native builds use size optimization, LTO, and symbol stripping; FFmpeg omits debug data, CLI programs, docs, `libavdevice`, and device I/O support.
 - The Android AAR ships `arm64-v8a` and `x86_64`; use `splits.abi` (as the example does) so each APK carries only one ABI set.
-- iOS native libraries include `iphoneos/arm64` and `iphonesimulator/arm64`; rebuild the simulator bundle with `./buildscripts/buildall.sh --platform ios --arch arm64-simulator mpv`.
+- iOS native libraries include `iphoneos/arm64` and `iphonesimulator/arm64`; in the native repository rebuild the simulator bundle with `./buildscripts/buildall.sh --platform ios --arch arm64-simulator mpv`.
 
 ## License
 

@@ -1,5 +1,6 @@
 package com.guyuuan.kmp.mpv.gradle
 
+import com.guyuuan.kmp.mpv.download.NativeArchive
 import org.gradle.api.DefaultTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -54,7 +55,8 @@ class MpvKmpPlugin : Plugin<Project> {
             }
         })
         val desktopNativeArchive = project.nativeArchiveFiles(
-            classifier = "jvm-$desktopPlatform-native-libs",
+            taskName = "downloadMpvKmpDesktop",
+            assetName = desktopPlatform,
             skipResolution = {
                 !extension.desktopNativeIntegration.get() ||
                     extension.desktopNativeDirectoryOverride.isPresent ||
@@ -81,7 +83,8 @@ class MpvKmpPlugin : Plugin<Project> {
             }
         })
         val iosNativeArchive = project.nativeArchiveFiles(
-            classifier = "ios-native-libs",
+            taskName = "downloadMpvKmpIos",
+            assetName = "ios",
             skipResolution = { extension.iosNativeDirectoryOverride.isPresent || localIosNativeRoot.isPresent }
         )
         val extractIosDylibs = project.tasks.register(
@@ -366,11 +369,11 @@ abstract class ExtractMpvKmpDesktopNativeLibsTask : DefaultTask() {
         }
 
         // Backward-compatible fallback for older plugin artifacts which bundled the
-        // libraries directly. New publications use per-platform ZIP classifiers.
+        // libraries directly. New releases use verified native ZIPs.
         val names = DesktopNativeLibraries.bundledLibraryNames(javaClass.classLoader, platformId)
         require(names.isNotEmpty()) {
             "Missing mpv desktop native libraries for $platformId. Ensure the " +
-                "core ZIP with classifier jvm-$platformId-native-libs is available from a dependency repository, " +
+                "native release includes $platformId.zip, " +
                 "build the local native libraries, or set mpvKmp.desktopNativeDirectoryOverride."
         }
 
@@ -480,8 +483,8 @@ abstract class ExtractMpvKmpIosDylibsTask : DefaultTask() {
             }
         }
         require(outputRoot.resolve("iphoneos/libmpv.dylib").isFile) {
-            "Missing mpv iOS native libraries. Ensure the core ZIP with classifier ios-native-libs is available " +
-                "from a dependency repository, build the local native libraries, or set " +
+            "Missing mpv iOS native libraries. Ensure the native release includes ios.zip, " +
+                "build the local native libraries, or set " +
                 "mpvKmp.iosNativeDirectoryOverride."
         }
     }
@@ -611,22 +614,17 @@ private fun Project.findLocalNativeDirectory(relativePath: String): File? {
 }
 
 private fun Project.nativeArchiveFiles(
-    classifier: String,
+    taskName: String,
+    assetName: String,
     skipResolution: () -> Boolean
 ): ConfigurableFileCollection {
     val files = objects.fileCollection()
-    val pluginVersion = MpvKmpPlugin::class.java.`package`.implementationVersion
-        ?.takeUnless { it.isBlank() }
-        ?: return files
-    val dependency = dependencies.create(
-        "com.guyuuan.kmp.mpv:core:$pluginVersion:$classifier@zip"
-    )
-    val configuration = configurations.detachedConfiguration(dependency).apply {
-        isTransitive = false
+    val download = tasks.register(taskName, NativeArchive::class.java) { task ->
+        task.asset.set(assetName)
     }
     afterEvaluate {
         if (!skipResolution()) {
-            files.from(configuration)
+            files.from(download.flatMap { it.archive })
         }
     }
     return files

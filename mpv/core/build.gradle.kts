@@ -1,9 +1,9 @@
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.publish.maven.MavenPublication
+import com.guyuuan.kmp.mpv.download.NativeArchive
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.Sync
-import org.gradle.api.tasks.bundling.Zip
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSetTree
@@ -26,7 +26,6 @@ abstract class PrepareAndroidJniLibs : Sync() {
 }
 
 val androidNativeTargetNames = setOf("androidNativeArm64", "androidNativeX64")
-val nativeLegalResourcesDir = layout.projectDirectory.dir("src/commonMain/resources/META-INF")
 val androidNativeBridgeDir = layout.projectDirectory.dir("src/androidNativeBridgeMain/cpp")
 val androidNativeBridgeHeader = androidNativeBridgeDir.file("mpv_bridge.h").asFile
 val androidNativeBridgeSource = androidNativeBridgeDir.file("mpv_jni.cpp").asFile
@@ -66,42 +65,32 @@ fun KotlinNativeTarget.configureAndroidJniBridge() {
     }
 }
 
-val iosNativeLibrariesDir = layout.projectDirectory.dir("src/iosMain/nativeLibs")
-val iosNativeLibrariesZip by tasks.registering(Zip::class) {
-    group = "publishing"
-    description = "Packages iOS mpv dynamic libraries for app embedding."
-    archiveClassifier.set("ios-native-libs")
-    from(iosNativeLibrariesDir) {
-        include("iphoneos/lib*.dylib", "iphonesimulator/lib*.dylib")
-    }
-    from(nativeLegalResourcesDir) {
-        into("META-INF")
-    }
+val androidArchive = tasks.register<NativeArchive>("downloadMpvAndroid") {
+    asset.set("android")
 }
-val desktopNativeResourcesDir = layout.projectDirectory.dir("src/jvmMain/resources").asFile
-val desktopNativePlatforms = desktopNativeResourcesDir
-    .listFiles()
-    ?.filter { candidate -> candidate.isDirectory && candidate.listFiles()?.any { it.isFile } == true }
-    ?.map { it.name }
-    ?.sorted()
-    ?: emptyList()
 
-fun String.toDesktopNativeTaskSuffix(): String =
-    split("-").joinToString("") { part ->
-        part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+// The native loader tests require real host libraries on macOS and Windows.
+val hostOs = System.getProperty("os.name").lowercase()
+if ("mac" in hostOs || "win" in hostOs) {
+    val hostArch = System.getProperty("os.arch").lowercase()
+    val platform = when {
+        "win" in hostOs -> "windows-x86-64"
+        hostArch in setOf("arm64", "aarch64") -> "darwin-aarch64"
+        else -> "darwin-x86-64"
     }
-
-val desktopNativeLibrariesZips = desktopNativePlatforms.map { platform ->
-    tasks.register<Zip>("${platform.toDesktopNativeTaskSuffix()}MpvKmpDesktopNativeLibrariesZip") {
-        group = "publishing"
-        description = "Packages JVM desktop mpv native libraries for $platform."
-        archiveClassifier.set("jvm-$platform-native-libs")
-        from(desktopNativeResourcesDir.resolve(platform)) {
-            include("*")
-        }
-        from(nativeLegalResourcesDir) {
-            into("META-INF")
-        }
+    val hostArchive = tasks.register<NativeArchive>("downloadMpvTestHost") {
+        asset.set(platform)
+    }
+    val hostDirectory = layout.buildDirectory.dir("mpvKmp/testHost/$platform")
+    val prepareTestHost = tasks.register<Sync>("prepareMpvTestHost") {
+        dependsOn(hostArchive)
+        from(zipTree(hostArchive.flatMap { it.archive }))
+        into(hostDirectory)
+    }
+    tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
+        dependsOn(prepareTestHost)
+        inputs.dir(hostDirectory)
+        systemProperty("mpv.kmp.native.dir", hostDirectory.get().asFile.absolutePath)
     }
 }
 
@@ -189,12 +178,7 @@ kotlin {
             implementation(libs.kotlin.test)
         }
         jvmMain {
-            // Native libraries are published as per-platform archives below. Keeping
-            // them out of JVM resources avoids processing every OS/CPU build locally
-            // and prevents the main artifact from carrying all platforms.
-            desktopNativePlatforms.forEach { platform ->
-                resources.exclude("$platform/**")
-            }
+            resources.exclude("darwin-*/**", "linux-*/**", "windows-*/**")
             dependencies {
                 implementation(libs.jna)
                 implementation(libs.jogl.all.main)
@@ -207,6 +191,11 @@ kotlin {
         group = "build"
         description = "Collects Kotlin/Native JNI bridges and the Android C++ runtime for the AAR."
         outputDirectory.set(layout.buildDirectory.dir("generated/androidMain/jniLibs"))
+
+        dependsOn(androidArchive)
+        from(zipTree(androidArchive.flatMap { it.archive })) {
+            include("arm64-v8a/*.so", "x86_64/*.so")
+        }
 
         val arm64Bridge = androidNativeArm64Target.binaries.getSharedLib(NativeBuildType.RELEASE)
         val x64Bridge = androidNativeX64Target.binaries.getSharedLib(NativeBuildType.RELEASE)
@@ -232,15 +221,6 @@ kotlin {
     androidComponents.onVariants { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(prepareAndroidJniLibs) {
             it.outputDirectory
-        }
-    }
-}
-
-publishing {
-    publications.withType<MavenPublication>().configureEach {
-        if (name == "kotlinMultiplatform") {
-            artifact(iosNativeLibrariesZip)
-            desktopNativeLibrariesZips.forEach { artifact(it) }
         }
     }
 }
